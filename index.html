@@ -724,7 +724,7 @@ function landRows(){
   return {
     areas:db.areas.map((a,i)=>({id:a.id,name:a.name,pos:i})),
     mains:db.mains.map((m,i)=>({id:m.id,area:m.area||null,title:m.title,pos:i,...(mainsExtOk?{beskrivelse:m.beskrivelse||null,kanaler:m.kanaler||null,maalgruppe:m.maalgruppe||null,dokumentation:m.dok||null,ensartet:m.ens||null}:{}),...(mainsForudOk?{forudsaetning:!!m.forud}:{}),...(mainsKatOk?{formaal:m.formaal||null,rolle_koncern:m.rolleKoncern||null,rolle_campus:m.rolleCampus||null,rolle_fak:m.rolleFak||null,ydelsestype:m.type||null,noter:m.noter||null}:{})})),
-    subs:db.subs.map((s,i)=>({id:s.id,main:s.main||null,title:s.title,kap:s.kap||null,delkap:s.delkap||null,lederteam:s.lederteam||null,arbfael:s.arbfael||null,roles:s.roles||{},status:s.status||null,note:s.note||null,pos:i,...(subsExtOk?{kanaler:s.kanaler||null,maalgruppe:s.maalgruppe||null,dokumentation:s.dok||null,ensartet:s.ens||null}:{})})),
+    subs:db.subs.map((s,i)=>({id:s.id,main:s.main||null,title:s.title,kap:s.kap||null,delkap:s.delkap||null,lederteam:s.lederteam||null,arbfael:s.arbfael||null,roles:s.roles||{},status:s.status||null,note:s.note||null,pos:i,...(subsBeskOk?{beskrivelse:s.beskrivelse||null}:{}),...(subsExtOk?{kanaler:s.kanaler||null,maalgruppe:s.maalgruppe||null,dokumentation:s.dok||null,ensartet:s.ens||null}:{})})),
     registry:reg,
     landskab_settings:[{id:'ls',vd:(db.ledelse&&db.ledelse.vd)||null,uc:(db.ledelse&&db.ledelse.uc)||null}],
     landskab_log:(db.log||[]).map(e=>({id:e.id,t:e.t,who:e.who||null,msg:e.msg}))
@@ -733,9 +733,11 @@ function landRows(){
 let landSnap=null;
 /* ydelsesfelterne på hovedprocessen (beskrivelse, kanaler, målgruppe, dokumentation, ensartet) findes
    først i tabellen mains, når SQL-scriptet mains_ydelsesfelter.sql er kørt i Supabase */
-let mainsExtOk=false,mainsExtWarned=false,mainsForudOk=false,mainsKatOk=false,mainsKatWarned=false,subsExtOk=false,subsExtWarned=false;
+let mainsExtOk=false,mainsExtWarned=false,mainsForudOk=false,mainsKatOk=false,mainsKatWarned=false,subsExtOk=false,subsExtWarned=false,subsBeskOk=false,subsBeskWarned=false;
 /* kanaler, målgruppe, dokumentation og ensartethed defineres på delprocesniveau (tabellen subs) og opsummeres pr. hovedproces */
 const SUB_FIELDS=['kanaler','maalgruppe','dok','ens'];
+/* delprocessens egen beskrivelse (subs.beskrivelse, SQL: subs_beskrivelse.sql) — holdes uden for SUB_FIELDS,
+   så hovedprocessens »Uddybende beskrivelse« aldrig flyttes ned på delprocesserne */
 const MAIN_FIELDS=['beskrivelse','kanaler','maalgruppe','dok','ens'];
 /* felterne fra ydelseskataloget (HR-skabelonen, okt./nov. 2026) — ligger på hovedprocessen (= delydelsen) */
 const KAT_FIELDS=['formaal','rolleKoncern','rolleCampus','rolleFak','type','noter'];
@@ -777,7 +779,7 @@ async function loadDb(){
       const nd={
         areas:ar.map(x=>({id:x.id,name:x.name})),
         mains:mn.map(x=>({id:x.id,area:x.area||'',title:x.title,beskrivelse:x.beskrivelse||'',kanaler:x.kanaler||'',maalgruppe:x.maalgruppe||'',dok:x.dokumentation||'',ens:x.ensartet||'',forud:x.forudsaetning===true,formaal:x.formaal||'',rolleKoncern:x.rolle_koncern||'',rolleCampus:x.rolle_campus||'',rolleFak:x.rolle_fak||'',type:x.ydelsestype||'',noter:x.noter||''})),
-        subs:su.map(x=>({id:x.id,main:x.main||'',title:x.title,kap:x.kap||'',delkap:x.delkap||'',lederteam:x.lederteam||'',arbfael:x.arbfael||'',roles:x.roles||{},status:x.status||'',note:x.note||'',kanaler:x.kanaler||'',maalgruppe:x.maalgruppe||'',dok:x.dokumentation||'',ens:x.ensartet||''})),
+        subs:su.map(x=>({id:x.id,main:x.main||'',title:x.title,kap:x.kap||'',delkap:x.delkap||'',lederteam:x.lederteam||'',arbfael:x.arbfael||'',roles:x.roles||{},status:x.status||'',note:x.note||'',beskrivelse:x.beskrivelse||'',kanaler:x.kanaler||'',maalgruppe:x.maalgruppe||'',dok:x.dokumentation||'',ens:x.ensartet||''})),
         log:lg.map(x=>({id:x.id,t:x.t,who:x.who||'',msg:x.msg}))
       };
       REG_KEYS.forEach(r=>nd[r]=[]);
@@ -788,6 +790,8 @@ async function loadDb(){
         mainsExtOk=!t.error;if(t.error)console.warn('Hovedprocessernes ydelsesfelter mangler i tabellen mains — kør mains_ydelsesfelter.sql i Supabase:',t.error.message);}
       {const t=await sb.from('subs').select('kanaler,maalgruppe,dokumentation,ensartet').limit(1);
         subsExtOk=!t.error;if(t.error)console.warn('Delprocessernes ydelsesfelter mangler i tabellen subs — kør mains_ydelsesfelter.sql i Supabase:',t.error.message);}
+      {const t=await sb.from('subs').select('beskrivelse').limit(1);
+        subsBeskOk=!t.error;if(t.error)console.warn('Feltet beskrivelse mangler i tabellen subs — kør subs_beskrivelse.sql i Supabase:',t.error.message);}
       {const t=await sb.from('mains').select('forudsaetning').limit(1);
         mainsForudOk=!t.error;if(t.error)console.warn('Feltet forudsaetning mangler i tabellen mains — kør mains_ydelsesfelter.sql i Supabase:',t.error.message);}
       {const t=await sb.from('mains').select('formaal,rolle_koncern,rolle_campus,rolle_fak,ydelsestype,noter').limit(1);
@@ -815,6 +819,8 @@ async function saveDb(){
     alert('Hovedprocessernes ydelsesfelter (forudsætningsydelse, beskrivelse, kanaler, målgruppe, dokumentation, ensartet opgaveløsning) kan ikke gemmes i databasen endnu, fordi felterne mangler i tabellen »mains«.\n\nKør SQL-scriptet mains_ydelsesfelter.sql i Supabase (SQL Editor) og genindlæs siden. Resten af landskabet gemmes som normalt.');}
   if(!mainsKatOk&&db.mains.some(m=>KAT_FIELDS.some(f=>m[f]&&!(f==='type'&&m[f]==='Forudsætningsydelse')))&&!mainsKatWarned){mainsKatWarned=true;
     alert('Ydelseskatalogets nye felter (ydelsens formål, rolle/ansvar pr. niveau, type og noter) kan ikke gemmes i databasen endnu, fordi felterne mangler i tabellen »mains«.\n\nKør det opdaterede SQL-script mains_ydelsesfelter.sql i Supabase (SQL Editor) og genindlæs siden. Resten af landskabet gemmes som normalt.');}
+  if(!subsBeskOk&&db.subs.some(x=>x.beskrivelse)&&!subsBeskWarned){subsBeskWarned=true;
+    alert('Delprocessernes beskrivelser kan ikke gemmes i databasen endnu, fordi feltet mangler i tabellen »subs«.\n\nKør SQL-scriptet subs_beskrivelse.sql i Supabase (SQL Editor), genindlæs siden, og importér eller ret igen. Resten af landskabet gemmes som normalt.');}
   if(!subsExtOk&&db.subs.some(x=>SUB_FIELDS.some(f=>x[f]))&&!subsExtWarned){subsExtWarned=true;
     alert('Delprocessernes kanaler, målgruppe, dokumentation og ensartethed kan ikke gemmes i databasen endnu, fordi felterne mangler i tabellen »subs«.\n\nKør SQL-scriptet mains_ydelsesfelter.sql i Supabase (SQL Editor) og genindlæs siden. Resten af landskabet gemmes som normalt.');}
   try{
@@ -878,7 +884,7 @@ function normalizeDb(){
   db.subs.forEach(s=>{
     if(!s.roles||typeof s.roles!=='object')s.roles={};
     ROLE_KEYS.forEach(k=>{if(!Array.isArray(s.roles[k]))s.roles[k]=[];});
-    ['kap','delkap','lederteam','arbfael',...SUB_FIELDS].forEach(f=>{if(typeof s[f]!=='string')s[f]=s[f]==null?'':String(s[f]);});
+    ['kap','delkap','lederteam','arbfael','beskrivelse',...SUB_FIELDS].forEach(f=>{if(typeof s[f]!=='string')s[f]=s[f]==null?'':String(s[f]);});
   });
   migrateRefs();
   [...db.delkapabiliteter,...db.workgroups].forEach(x=>{if(typeof x.parent!=='string')x.parent='';});
@@ -936,7 +942,7 @@ function matchSub(s){
   if(filters.unit.length&&!involved(s).some(id=>filters.unit.includes(id)))return false;
   if(filters.q){
     const q=filters.q.toLowerCase();
-    const hay=[s.title,s.status||'',s.note||'',kapName(s),delkapName(s),ltName(s),afName(s),mainById(s.main).title,area(areaOfSub(s)).name,
+    const hay=[s.title,s.beskrivelse||'',s.status||'',s.note||'',kapName(s),delkapName(s),ltName(s),afName(s),mainById(s.main).title,area(areaOfSub(s)).name,
       ...owners(s).flatMap(id=>[anyName(id),rawAnyName(id)]),...involved(s).map(anyName)].join(' ').toLowerCase();
     if(!hay.includes(q))return false;
   }
@@ -1151,6 +1157,7 @@ function renderDrawerView(){
       <div class="field row2">${field('Kapabilitet',vOr(kapName(s)))}${field('Delkapabilitet',vOr(delkapName(s)))}</div>
       <div class="field row2">${field('Procesområde',esc(area(oid).name),` style="color:${areaColor(oid)}"`)}${field('Hovedproces',esc(m.title))}</div>
       <div class="field row2">${field('Lederteam',vOr(ltName(s)))}${field('Arbejdsfællesskab',vOr(afName(s)))}</div>
+      <div class="field">${field('Beskrivelse',s.beskrivelse?esc(s.beskrivelse):NOT_SET,' style="white-space:pre-wrap"')}</div>
       <div class="field">${field('Kanaler',s.kanaler?esc(s.kanaler):NOT_SET)}</div>
       <div class="field">${field('Målgruppe',s.maalgruppe?esc(s.maalgruppe):NOT_SET)}</div>
       <div class="field">${field('Dokumentation',lvlOf(DOK_VALUES,s.dok)?`${lvlTag(DOK_VALUES,s.dok)} <span style="font-size:13px;color:var(--muted)">${esc(lvlOf(DOK_VALUES,s.dok).l)}</span>`:NOT_SET)}</div>
@@ -1163,7 +1170,7 @@ function startEdit(){if(!canEdit())return showLogin();editBuf=clone(db.subs.find
 function normalizeSub(s){if(!s.roles)s.roles={};ROLE_KEYS.forEach(k=>{if(!Array.isArray(s.roles[k]))s.roles[k]=[];});}
 function newSub(mid){if(!canEdit())return showLogin();
   const id='d'+Date.now();
-  editBuf={id,main:mid||(db.mains[0]&&db.mains[0].id)||'',title:'',kap:'',delkap:'',lederteam:'',arbfael:'',roles:{},status:'',note:'',kanaler:'',maalgruppe:'',dok:'',ens:''};
+  editBuf={id,main:mid||(db.mains[0]&&db.mains[0].id)||'',title:'',kap:'',delkap:'',lederteam:'',arbfael:'',roles:{},status:'',note:'',beskrivelse:'',kanaler:'',maalgruppe:'',dok:'',ens:''};
   normalizeSub(editBuf);drawerId=id;mainDrawer=null;mainEditBuf=null;renderDrawerEdit();openScrim();
 }
 function renderDrawerEdit(){
@@ -1184,6 +1191,7 @@ function renderDrawerEdit(){
       <div class="two">${lab('Kapabilitet',regSelect('kapabiliteter','kap',s.kap))}${lab('Delkapabilitet',childSelect('delkapabiliteter','delkap',s))}</div>
       <div class="two">${lab('Procesområde',`<select onchange="setEditArea(this.value)">${db.areas.map(a=>opt(a.id,a.name,aid)).join('')}</select>`)}${lab('Hovedproces','<div id="main-select"></div>')}</div>
       <div class="two">${lab('Lederteam',regSelect('leaderteams','lederteam',s.lederteam))}${lab('Arbejdsfællesskab',childSelect('workgroups','arbfael',s))}</div>
+      <label>Beskrivelse</label><textarea rows="8" style="min-height:170px" placeholder="Hvad omfatter delprocessen, og hvad gør den ikke?" oninput="editBuf.beskrivelse=this.value">${esc(s.beskrivelse||'')}</textarea>
       <label>Kanaler</label><textarea rows="3" placeholder="Fx mail, telefon, KUnet …" oninput="editBuf.kanaler=this.value">${esc(s.kanaler||'')}</textarea>
       <label>Målgruppe</label><textarea rows="3" placeholder="Fx studerende, undervisere, institutter …" oninput="editBuf.maalgruppe=this.value">${esc(s.maalgruppe||'')}</textarea>
       <label>Dokumentation</label><select onchange="editBuf.dok=this.value"><option value="">Ikke angivet</option>${DOK_VALUES.map(x=>opt(x.v,x.l,s.dok||'')).join('')}</select>
@@ -1280,7 +1288,7 @@ function saveSub(){
   }
   delete editBuf._area;
   editBuf.note=String(editBuf.note||'').trim();if(!STATUS_VALUES.includes(editBuf.status))editBuf.status='';
-  ['kanaler','maalgruppe'].forEach(f=>editBuf[f]=String(editBuf[f]||'').trim());
+  ['beskrivelse','kanaler','maalgruppe'].forEach(f=>editBuf[f]=String(editBuf[f]||'').trim());
   const idx=db.subs.findIndex(x=>x.id===editBuf.id);
   if(idx>=0){
     const ch=subDiff(db.subs[idx],editBuf);
@@ -1296,7 +1304,7 @@ function subDiff(a,b){
   if(a.main!==b.main)ch.push('hovedproces → '+qt(mainById(b.main).title));
   if((a.status||'')!==(b.status||''))ch.push('ændringsstatus → '+(b.status?qt(b.status):'(tom)'));
   if((a.note||'')!==(b.note||''))ch.push('ændringsbeskrivelse '+(b.note?'opdateret':'slettet'));
-  [['kanaler','kanaler'],['maalgruppe','målgruppe']].forEach(([f,l])=>{if((a[f]||'')!==(b[f]||''))ch.push(l+' '+(b[f]?'opdateret':'slettet'));});
+  [['beskrivelse','beskrivelse'],['kanaler','kanaler'],['maalgruppe','målgruppe']].forEach(([f,l])=>{if((a[f]||'')!==(b[f]||''))ch.push(l+' '+(b[f]?'opdateret':'slettet'));});
   if((a.dok||'')!==(b.dok||''))ch.push('dokumentation → '+(b.dok||'(tom)'));
   if((a.ens||'')!==(b.ens||''))ch.push('ensartethed → '+(b.ens||'(tom)'));
   [['kap','kapabiliteter'],['delkap','delkapabiliteter'],['lederteam','leaderteams'],['arbfael','workgroups']].forEach(([f,reg])=>{if((a[f]||'')!==(b[f]||''))ch.push(REGS[reg].one+' → '+(b[f]?qt(rawRegName(reg,b[f])):'(tom)'));});
@@ -2067,7 +2075,7 @@ function exportXLSX(){
     /* rawAnyName: for procesejer/driftsejer eksporteres funktionen — aldrig navnet */
     ROLE_DEFS.forEach(d=>{row[d.col]=roleIds(s,d.k).map(rawAnyName).join('; ');});
     row['Ændringsstatus']=s.status||'';row['Ændringsbeskrivelse']=s.note||'';
-    row['Kanaler']=s.kanaler||'';row['Målgruppe']=s.maalgruppe||'';
+    row['Beskrivelse']=s.beskrivelse||'';row['Kanaler']=s.kanaler||'';row['Målgruppe']=s.maalgruppe||'';
     row['Dokumentation']=(lvlOf(DOK_VALUES,s.dok)||{}).l||'';row['Ensartethed i opgaveløsning']=(lvlOf(ENS_VALUES,s.ens)||{}).l||'';
     return row;
   });
@@ -2076,7 +2084,7 @@ function exportXLSX(){
   try{
     const wb=XLSX.utils.book_new();
     const add=(rows,name,wch)=>{const ws=XLSX.utils.json_to_sheet(rows);if(wch)ws['!cols']=wch;XLSX.utils.book_append_sheet(wb,ws,name);};
-    add(del,'Delprocesser',W([9,24,14,30,40,24,24,26,26,26,26,28,28,28,26,26,14,80,30,30,30,40]));
+    add(del,'Delprocesser',W([9,24,14,30,40,24,24,26,26,26,26,28,28,28,26,26,14,80,70,30,30,30,40]));
     REG_KEYS.forEach(r=>add(regSheet(r),REGS[r].sheet,W(REGS[r].parent?[9,34,30]:[9,34])));
     add(db.areas.map((a,i)=>({'Nr':i+1,'ID':a.id,'Navn':a.name})),'Procesområder',W([6,9,30]));
     /* Rolle/ansvar og Procesejerskab er beregnede (funktioner — aldrig navne) og ignoreres ved import */
@@ -2291,6 +2299,9 @@ function importXLSX(file){if(!canEdit())return showLogin();
       }
       const mainId=(aid,title)=>{const t=str(title)||'Uden hovedproces';const key=aid+'|'+t.toLowerCase();
         if(!mainByKey[key]){const m={id:newId('h'),area:aid,title:t};nd.mains.push(m);mainByKey[key]=m.id;}return mainByKey[key];};
+      /* filer fra før kolonnen »Beskrivelse«: behold de beskrivelser, appen har i forvejen */
+      const harBesk='Beskrivelse' in delRows[0],gmlBesk={};
+      if(!harBesk)db.subs.forEach(s=>{if(s.beskrivelse)gmlBesk[s.id]=s.beskrivelse;});
       nd.subs=delRows.filter(x=>str(x['Delproces'])).map(x=>{
         const aid=areaId(x['Procesområde']),mid=mainId(aid,x['Hovedproces']),kapId=mk.kapabiliteter(x['Kapabilitet']);
         const roles={};
@@ -2300,6 +2311,7 @@ function importXLSX(file){if(!canEdit())return showLogin();
           kap:kapId,delkap:childId.delkapabiliteter(x['Delkapabilitet'],kapId),
           lederteam:ltIdVal,arbfael:childId.workgroups(x['Arbejdsfællesskab']||x['Arbejdsfaellesskab'],ltIdVal),
           roles,status:STATUS_VALUES.includes(st)?st:'',note:str(x['Ændringsbeskrivelse']),
+          beskrivelse:harBesk?str(x['Beskrivelse']):(gmlBesk[str(x['ID'])]||''),
           kanaler:str(x['Kanaler']),maalgruppe:str(x['Målgruppe']),dok:lvlParse(x['Dokumentation']),ens:lvlParse(x['Ensartethed i opgaveløsning'])};
       });
       if(!nd.subs.length)throw new Error('ingen delprocesser fundet');
